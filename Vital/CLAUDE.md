@@ -47,6 +47,9 @@ Lee esto entero antes de tocar recuperación, energía, estrés o entreno.
     la clave de metadatos `KcalPorPulso`.
 - Dos rutinas seguidas (≤ 10 min entre una y otra) se unen en un solo entreno: los nombres se unen con « + » y
   se suman series y volumen. `-rehacer-hoy` rehace los entrenos de Vital del día.
+- Fin del descanso: con Vital abierto suenan 3 pitidos (`RestBeep`, categoría `playback`, así suenan aunque el
+  iPhone esté en silencio, como pidió Fran) y sale el aviso arriba (`ForegroundNotifications`). Con el iPhone
+  bloqueado suena el aviso normal, que sí respeta el silencio.
 - La sesión se guarda en cada cambio (UserDefaults `sesionEnCurso` + SetLog al marcar); se puede retomar.
 - Pirámide: el peso sale de su mejor serie de la última vez (Epley, 2 repeticiones en reserva). No se castiga
   hacer menos repeticiones con más peso.

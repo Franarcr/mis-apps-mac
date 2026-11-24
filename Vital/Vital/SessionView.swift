@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftData
 import SwiftUI
 import UserNotifications
@@ -58,6 +59,62 @@ enum RestNotification {
     }
 
     static func cancel() { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id]) }
+
+    static func isRest(_ notification: UNNotification) -> Bool { notification.request.identifier == id }
+}
+
+/// Con Vital abierto, iOS no muestra sus avisos. El de fin de descanso sí se muestra arriba, sin sonido
+/// porque ya suena `RestBeep`; los demás siguen como antes.
+final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = ForegroundNotifications()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
+        async -> UNNotificationPresentationOptions {
+        RestNotification.isRest(notification) ? [.banner, .list] : []
+    }
+}
+
+/// Pitido de fin de descanso con Vital abierto. Usa la categoría «playback» para sonar aunque el iPhone
+/// esté en silencio, y baja un momento la música en vez de cortarla.
+enum RestBeep {
+    private static var player: AVAudioPlayer?
+
+    static func play() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, options: [.duckOthers])
+        try? session.setActive(true)
+        if player == nil { player = try? AVAudioPlayer(data: tone()) }
+        player?.currentTime = 0
+        player?.volume = 1
+        player?.play()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    /// Tres pitidos cortos (880 Hz), como un cronómetro, generados como WAV en memoria.
+    private static func tone() -> Data {
+        let rate = 44_100
+        var samples: [Int16] = []
+        for beep in 0..<3 {
+            let length = rate * 15 / 100
+            for i in 0..<length {
+                let t = Double(i) / Double(rate)
+                let fade = min(1, Double(i) / 400, Double(length - i) / 400)
+                samples.append(Int16(sin(2 * .pi * 880 * t) * fade * 0.8 * Double(Int16.max)))
+            }
+            if beep < 2 { samples.append(contentsOf: repeatElement(0, count: rate / 10)) }
+        }
+        var data = Data()
+        func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        let bytes = samples.count * 2
+        data.append(contentsOf: Array("RIFF".utf8)); add(UInt32(36 + bytes))
+        data.append(contentsOf: Array("WAVEfmt ".utf8)); add(UInt32(16)); add(UInt16(1)); add(UInt16(1))
+        add(UInt32(rate)); add(UInt32(rate * 2)); add(UInt16(2)); add(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); add(UInt32(bytes))
+        samples.forEach { add($0) }
+        return data
+    }
 }
 
 /// La sesión en el gimnasio: peso propuesto por ejercicio y una fila por serie para anotar lo que hiciste.
@@ -265,7 +322,12 @@ struct SessionView: View {
             }
             .padding(.horizontal).padding(.vertical, 10)
             .background(.ultraThinMaterial)
-            .onChange(of: left == 0) { _, done in if done { restFinished += 1 } }
+            .onChange(of: left == 0) { _, done in
+                guard done else { return }
+                restFinished += 1
+                // Solo si acaba de terminar: al volver a la app tarde ya sonó el aviso.
+                if let end = draft.restEnd, Date.now.timeIntervalSince(end) < 3 { RestBeep.play() }
+            }
         }
     }
 
