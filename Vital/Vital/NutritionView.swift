@@ -62,6 +62,7 @@ struct NutritionView: View {
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var adding: Meal?
     @State private var activeEnergy: Double = 0
+    @StateObject private var cleanWeek = CleanWeekStore()
 
     private var dayEntries: [FoodEntry] { entries.filter { Calendar.current.isDate($0.date, inSameDayAs: day) } }
     private var total: Nutrients { dayEntries.map(\.nutrients).reduce(Nutrients(), +) }
@@ -75,6 +76,7 @@ struct NutritionView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    CleanWeekCard(store: cleanWeek, week: CleanWeek(containing: .now))
                     dayPicker
                     SummaryCard(total: total, targets: targets, goal: $goal)
                     ForEach(Meal.allCases) { meal in
