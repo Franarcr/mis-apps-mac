@@ -8,8 +8,8 @@ cd "$(dirname "$0")"
 NAME="Vitrina"
 BUNDLE_ID="com.fran.vitrina"
 APPS=(Captura Portapapeles Puntos Monitor Ventanas Volumen Oido Barra Barrendero Guardian
-      Hecho Lienzo Revela Historietas Compresor Lazo Grabador Batido Antena
-      MacCleaner "Suite Notarial")
+      Hecho Lienzo Revela Historietas Compresor Lazo Grabador Batido Antena "Comparador de fotos"
+      PanelClaude Mascota MacCleaner "Suite Notarial")
 
 # El icono se genera la primera vez (necesita AppKit, así que solo se puede crear en el Mac).
 if [ ! -f Resources/AppIcon.icns ]; then
@@ -39,6 +39,12 @@ for app in "${APPS[@]}"; do
   # Las apps de Elena se pueden tomar ya compiladas en su repo, sin instalarlas en este Mac.
   if [ ! -d "$src" ] && [ "$app" = "Suite Notarial" ]; then src="$HOME/Documents/IA/Claude/Elena/suite-notarial/$app.app"; fi
   if [ ! -d "$src" ] && [ "$app" = "MacCleaner" ]; then src="$HOME/Documents/IA/Claude/Elena/mac-cleaner/$app.app"; fi
+  # El Comparador de fotos vive en su propio repositorio: si no está instalado, se compila ahí.
+  if [ ! -d "$src" ] && [ "$app" = "Comparador de fotos" ]; then
+    repo="$HOME/Documents/IA/Claude/ComparadorFotos"
+    echo "   (compilando $app para el DMG)"
+    "$repo/scripts/build-app.sh" >/dev/null 2>&1 && src="$repo/build/ComparadorFotos.app"
+  fi
   # Las de este repositorio que no estén instaladas se compilan aparte, sin tocar /Applications.
   if [ ! -d "$src" ] && grep -q INSTALL_DIR "../$app/build.sh" 2>/dev/null; then
     echo "   (compilando $app para el DMG)"

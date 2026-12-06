@@ -24,5 +24,7 @@
 	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Vitrina revisa en los TVs de la casa si el Inicio está instalado.</string>
 </dict>
 </plist>
