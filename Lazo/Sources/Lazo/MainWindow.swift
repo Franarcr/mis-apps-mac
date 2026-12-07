@@ -207,6 +207,12 @@ extension NSScreen {
         return CFUUIDCreateString(nil, uuid) as String
     }
 
+    /// Marca y modelo del monitor: no cambian aunque macOS le dé otro identificador al despertar.
+    var hardwareID: String? {
+        guard let id = displayID, CGDisplayIsBuiltin(id) == 0 else { return nil }
+        return "\(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))"
+    }
+
     var isPrimary: Bool { self == NSScreen.screens.first }
 }
 
@@ -575,6 +581,8 @@ private struct WorkspaceBar: View {
             Button("Guardar escritorio") { workspace.save() }
             Button("Restaurar (⌥⇧R)") { workspace.restore() }
                 .disabled(workspace.snapshot == nil)
+            Toggle("Restaurar al desbloquear", isOn: $workspace.restoreOnUnlock)
+                .help("Al bloquear apunta dónde está cada ventana y, al desbloquear o reconectar los monitores, las deja igual")
             Toggle("Abrir las apps que falten", isOn: $workspace.openMissingApps)
             Toggle("Restaurar al iniciar sesión", isOn: Binding(
                 get: { workspace.restoreAtLogin },

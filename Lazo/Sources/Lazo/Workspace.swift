@@ -8,8 +8,10 @@ struct WorkspaceSnapshot: Codable {
         let title: String
         /// Posición dentro de su monitor, en fracciones (0…1) de la zona útil, con origen abajo a la izquierda.
         let unitFrame: CGRect
-        /// Monitor por su identificador estable (si ya no está conectado, se usa la pantalla principal).
+        /// Monitor por su identificador de macOS (si ya no está conectado, se usa la pantalla principal).
         let screenID: String
+        /// Monitor por marca y modelo: macOS a veces le cambia el identificador al despertar, esto no cambia.
+        var hardwareID: String? = nil
     }
 
     let date: Date
@@ -25,6 +27,10 @@ final class Workspace: ObservableObject {
     /// Abrir las apps del escritorio guardado que no estén abiertas.
     @Published var openMissingApps = UserDefaults.standard.object(forKey: "openMissingApps") as? Bool ?? true {
         didSet { UserDefaults.standard.set(openMissingApps, forKey: "openMissingApps") }
+    }
+    /// Al desbloquear o reconectar los monitores, dejar cada ventana donde estaba antes de bloquear.
+    @Published var restoreOnUnlock = UserDefaults.standard.object(forKey: "restoreOnUnlock") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(restoreOnUnlock, forKey: "restoreOnUnlock") }
     }
     @Published var status: String?
 
@@ -47,17 +53,8 @@ final class Workspace: ObservableObject {
 
     func save() {
         guard WindowControl.isTrusted else { return WindowControl.requestAccess() }
-        var entries: [WorkspaceSnapshot.Entry] = []
-        for item in WindowControl.listWindows() {
-            guard let bundleID = item.app.bundleIdentifier, let frame = WindowControl.frame(of: item.window) else { continue }
-            let screen = WindowControl.screen(for: frame)
-            let vf = screen.visibleFrame
-            let unit = CGRect(x: (frame.minX - vf.minX) / vf.width, y: (frame.minY - vf.minY) / vf.height,
-                              width: frame.width / vf.width, height: frame.height / vf.height)
-            entries.append(.init(bundleID: bundleID, appName: item.app.localizedName ?? bundleID, title: item.title,
-                                 unitFrame: unit, screenID: screen.stableID))
-        }
-        let snapshot = WorkspaceSnapshot(date: Date(), entries: entries)
+        let snapshot = capture()
+        let entries = snapshot.entries
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .prettyPrinted
@@ -66,6 +63,47 @@ final class Workspace: ObservableObject {
         status = "Escritorio guardado: \(entries.count) ventanas"
         Log.write("Escritorio guardado: " + entries.map { "\($0.appName) «\($0.title)»" }.joined(separator: ", "))
     }
+
+    /// Dónde está ahora cada ventana del escritorio actual.
+    func capture() -> WorkspaceSnapshot {
+        var entries: [WorkspaceSnapshot.Entry] = []
+        for item in WindowControl.listWindows() {
+            guard let bundleID = item.app.bundleIdentifier, let frame = WindowControl.frame(of: item.window) else { continue }
+            let screen = WindowControl.screen(for: frame)
+            let vf = screen.visibleFrame
+            let unit = CGRect(x: (frame.minX - vf.minX) / vf.width, y: (frame.minY - vf.minY) / vf.height,
+                              width: frame.width / vf.width, height: frame.height / vf.height)
+            entries.append(.init(bundleID: bundleID, appName: item.app.localizedName ?? bundleID, title: item.title,
+                                 unitFrame: unit, screenID: screen.stableID, hardwareID: screen.hardwareID))
+        }
+        return WorkspaceSnapshot(date: Date(), entries: entries)
+    }
+
+    // MARK: Bloqueo y monitores
+
+    /// Foto tomada al bloquear la pantalla (solo en memoria; no toca el escritorio guardado).
+    private var lockSnapshot: WorkspaceSnapshot?
+
+    /// Se llama al bloquear o al dormir las pantallas: apunta dónde está cada ventana.
+    func rememberBeforeLock() {
+        guard restoreOnUnlock, WindowControl.isTrusted, lockSnapshot == nil else { return }
+        let snap = capture()
+        guard !snap.entries.isEmpty else { return }
+        lockSnapshot = snap
+        Log.write("Bloqueo: apuntadas \(snap.entries.count) ventanas en \(NSScreen.screens.map(\.localizedName).joined(separator: ", "))")
+    }
+
+    /// Se llama tras desbloquear (y tras cada cambio de monitores en los segundos siguientes):
+    /// devuelve las ventanas a donde estaban antes de bloquear.
+    func restoreAfterUnlock() {
+        guard restoreOnUnlock, WindowControl.isTrusted, let snap = lockSnapshot else { return }
+        Log.write("Desbloqueo: recolocando \(snap.entries.count) ventanas en \(NSScreen.screens.map(\.localizedName).joined(separator: ", "))")
+        pending = snap.entries
+        placePending()
+    }
+
+    /// Ya pasó el desbloqueo: la próxima vez se toma una foto nueva.
+    func forgetLockSnapshot() { lockSnapshot = nil }
 
     // MARK: Restaurar
 
@@ -145,8 +183,20 @@ final class Workspace: ObservableObject {
         pending = stillPending
     }
 
+    /// El monitor de una ventana guardada: primero por marca y modelo (si solo hay uno así),
+    /// luego por el identificador de macOS y, si no está, la pantalla principal.
+    static func screen(for entry: WorkspaceSnapshot.Entry) -> NSScreen {
+        let screens = NSScreen.screens
+        if let hw = entry.hardwareID {
+            let same = screens.filter { $0.hardwareID == hw }
+            if same.count == 1 { return same[0] }
+            if let exact = same.first(where: { $0.stableID == entry.screenID }) { return exact }
+        }
+        return screens.first { $0.stableID == entry.screenID } ?? screens[0]
+    }
+
     private func place(_ window: AXUIElement, _ entry: WorkspaceSnapshot.Entry) {
-        let screen = NSScreen.screens.first { $0.stableID == entry.screenID } ?? NSScreen.screens[0]
+        let screen = Self.screen(for: entry)
         let vf = screen.visibleFrame
         let u = entry.unitFrame
         let frame = CGRect(x: vf.minX + u.minX * vf.width, y: vf.minY + u.minY * vf.height,

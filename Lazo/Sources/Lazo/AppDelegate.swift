@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lastExternalApp = NSWorkspace.shared.runningApplications
             .first { $0.isActive && $0.bundleIdentifier != Bundle.main.bundleIdentifier }?.processIdentifier
 
+        watchLockAndDisplays()
+
         model.onPlaced = { [weak self] in self?.window.orderOut(nil) }
         model.onDragSettingChanged = { [weak self] in self?.updateDragMover() }
         model.onShortcutRecordingChanged = { [weak self] in self?.updateShortcutRecording() }
@@ -56,6 +58,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             showWindow(fromShortcut: false)
         }
+    }
+
+    // MARK: Bloqueo y monitores
+
+    private var screenLocked = false
+    /// Hasta cuándo se siguen corrigiendo las ventanas tras desbloquear (los monitores tardan en volver).
+    private var unlockWindowEnd: Date?
+    private var unlockWork: [DispatchWorkItem] = []
+
+    /// Al despertar, macOS a veces reconecta los monitores con otro acomodo y las ventanas cambian de lado.
+    /// Lazo apunta dónde estaba cada una al bloquear y las devuelve a su sitio al desbloquear.
+    private func watchLockAndDisplays() {
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didLock() }
+        }
+        distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didUnlock() }
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.workspace.rememberBeforeLock() }
+        }
+        center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            // Pantallas que se apagaron sin bloquear: se despierta como si se desbloqueara.
+            MainActor.assumeIsolated { if self?.screenLocked == false { self?.didUnlock() } }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensChanged() }
+        }
+    }
+
+    private func didLock() {
+        screenLocked = true
+        cancelUnlockWork()
+        unlockWindowEnd = nil
+        workspace.forgetLockSnapshot()
+        workspace.rememberBeforeLock()
+    }
+
+    private func didUnlock() {
+        screenLocked = false
+        unlockWindowEnd = Date().addingTimeInterval(20)
+        cancelUnlockWork()
+        // Dos pasadas: al poco de desbloquear y cuando los monitores ya se han asentado.
+        for delay in [2.0, 7.0] { schedule(after: delay) { $0.workspace.restoreAfterUnlock() } }
+        schedule(after: 21) { $0.workspace.forgetLockSnapshot() }
+    }
+
+    /// Un monitor se conectó, se desconectó o cambió de sitio: si acabamos de desbloquear, recolocar.
+    private func screensChanged() {
+        guard !screenLocked, let end = unlockWindowEnd, Date() < end else { return }
+        Log.write("Monitores cambiaron: \(NSScreen.screens.map(\.localizedName).joined(separator: ", "))")
+        schedule(after: 2) { $0.workspace.restoreAfterUnlock() }
+    }
+
+    private func schedule(after delay: TimeInterval, _ action: @escaping @MainActor (AppDelegate) -> Void) {
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { if let self { action(self) } }
+        }
+        unlockWork.append(work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func cancelUnlockWork() {
+        unlockWork.forEach { $0.cancel() }
+        unlockWork.removeAll()
     }
 
     private var launchedAsLoginItem: Bool {
