@@ -55,6 +55,7 @@ except Exception:
 phones = [d for d in devices
           if d.get("hardwareProperties", {}).get("platform") == "iOS"
           and d.get("hardwareProperties", {}).get("deviceType") == "iPhone"
+          and d.get("hardwareProperties", {}).get("reality") == "physical"
           and d.get("connectionProperties", {}).get("pairingState") == "paired"]
 phones.sort(key=lambda d: d.get("connectionProperties", {}).get("tunnelState") != "connected")
 for d in phones[:1]:
@@ -77,6 +78,16 @@ echo "== iPhone: $NAME ($([ "$TRANSPORT" = wired ] && echo cable || echo Wi-Fi),
 #    La firma usa la cuenta de Apple de Xcode › Ajustes › Cuentas.
 APP="build/Build/Products/Debug-iphoneos/Vital.app"
 rm -rf "$APP"
+
+# Firma nueva de 7 días: Xcode reutiliza el perfil guardado aunque le queden pocos días,
+# así que se apartan los de Vital y Xcode pide uno nuevo al compilar.
+PERFILES="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+APARTADOS="$HOME/Library/Developer/Xcode/UserData/PerfilesApartados"
+mkdir -p "$APARTADOS"
+for f in "$PERFILES"/*.mobileprovision; do
+  [ -e "$f" ] || continue
+  if security cms -D -i "$f" 2>/dev/null | grep -q "$BUNDLE_ID"; then mv "$f" "$APARTADOS/"; fi
+done
 echo "== Compilando… (la primera vez tarda unos minutos)"
 if ! xcodebuild -project Vital.xcodeproj -scheme Vital -configuration Debug \
      -destination 'generic/platform=iOS' -derivedDataPath build -allowProvisioningUpdates build >"$LOG" 2>&1; then
@@ -86,7 +97,14 @@ if ! xcodebuild -project Vital.xcodeproj -scheme Vital -configuration Debug \
   exit 1
 fi
 [ -d "$APP" ] || { echo "Compiló pero no encuentro $APP."; exit 1; }
-echo "   Compilado."
+CADUCA="$(security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw - 2>/dev/null || true)"
+if [ -n "$CADUCA" ]; then
+  # La fecha del perfil viene en UTC; se muestra en la hora del Mac.
+  CADUCA_LOCAL="$(TZ=UTC date -j -f "%Y-%m-%dT%H:%M:%SZ" "$CADUCA" "+%s" 2>/dev/null || true)"
+  [ -n "$CADUCA_LOCAL" ] && echo "   Compilado. La firma caduca el $(LC_TIME=es_ES.UTF-8 date -r "$CADUCA_LOCAL" "+%A %e de %B a las %H:%M")."
+else
+  echo "   Compilado."
+fi
 
 # 4. Instalar y abrir. Por Wi-Fi el iPhone tiene que estar despierto: se reintenta durante 1 minuto.
 echo "== Instalando…"

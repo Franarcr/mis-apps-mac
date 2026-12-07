@@ -47,6 +47,9 @@ Lee esto entero antes de tocar recuperación, energía, estrés o entreno.
     la clave de metadatos `KcalPorPulso`.
 - Dos rutinas seguidas (≤ 10 min entre una y otra) se unen en un solo entreno: los nombres se unen con « + » y
   se suman series y volumen. `-rehacer-hoy` rehace los entrenos de Vital del día.
+- Fin del descanso: con Vital abierto suenan 3 pitidos (`RestBeep`, categoría `playback`, así suenan aunque el
+  iPhone esté en silencio, como pidió Fran) y sale el aviso arriba (`ForegroundNotifications`). Con el iPhone
+  bloqueado suena el aviso normal, que sí respeta el silencio.
 - La sesión se guarda en cada cambio (UserDefaults `sesionEnCurso` + SetLog al marcar); se puede retomar.
 - Pirámide: el peso sale de su mejor serie de la última vez (Epley, 2 repeticiones en reserva). No se castiga
   hacer menos repeticiones con más peso.
@@ -73,7 +76,20 @@ El código sigue ahí: para volver a mostrarlas basta con poner `false`, y solo 
 - El widget «Cuenta de días» está en `VitalWidgets/CounterWidget.swift` (kind `VitalCuentas`) y muestra la cuenta
   marcada con «Mostrar en el widget».
 
+## Semana limpia (pestaña Comida)
+
+- Fran marca cada día ✅ Cumplí, 🍬 Comí dulce o 🍽️ Comí de más. Cada ✅ es un punto. Si llega a su meta
+  (N de 7, la pone él) gana la recompensa que él escribió y la marca con «Ya la cobré».
+- Semanas ISO, de lunes a domingo, con su número (Semana 48…). Historial con «Cobrada», «Sin cobrar»,
+  «No lograda» y «En curso».
+- La meta y la recompensa pasan a las semanas siguientes hasta que las cambie.
+- Si ganó y no la cobró, el domingo a las 20:00 llega el aviso `semana-limpia`.
+- Código: `Vital/CleanWeek.swift`; se guarda en UserDefaults (clave `semanaLimpia`).
+
 ## Comandos útiles
+
+- `./instalar-iphone.sh` aparta solo los perfiles viejos (firma nueva de 7 días), solo busca iPhones de verdad
+  (no simuladores) e imprime la fecha en que caduca la firma.
 
 - Compilar: `xcodebuild -project Vital.xcodeproj -scheme Vital -destination 'generic/platform=iOS' -derivedDataPath /tmp/vitalbuild -allowProvisioningUpdates build`
 - Instalar: `xcrun devicectl device install app --device 00008110-00011CE23C33801E /tmp/vitalbuild/Build/Products/Debug-iphoneos/Vital.app`

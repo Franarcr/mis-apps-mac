@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UserNotifications
 
 @main
 struct VitalApp: App {
@@ -10,6 +11,10 @@ struct VitalApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = "salud"
     private let container = VitalStore.container
+
+    init() {
+        UNUserNotificationCenter.current().delegate = ForegroundNotifications.shared
+    }
 
     var body: some Scene {
         WindowGroup {
