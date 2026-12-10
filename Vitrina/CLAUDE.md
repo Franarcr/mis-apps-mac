@@ -15,4 +15,12 @@ Lee `../CLAUDE.md` (reglas generales).
   - No ofrece una app si la instalada es más reciente.
 - **Apps de Elena:** MacCleaner y Suite Notarial (`local.elena.*`). Si no están instaladas, se toman ya
   compiladas de `~/Documents/IA/Claude/Elena/mac-cleaner` y `.../Elena/suite-notarial`.
+- **Comparador de fotos** (`com.franarcr.comparadorfotos`) vive en su propio repositorio,
+  `~/Documents/IA/Claude/ComparadorFotos`. Si no está instalado, `build.sh` lo compila con su
+  `scripts/build-app.sh` (sale como `build/ComparadorFotos.app` y se renombra al empaquetarlo).
 - `icono-de-app.swift` guarda en PNG el icono de una app para mostrarlo en la lista.
+- **Tarjetas (2026-12-06):** la ventana muestra todas las apps caseras en tarjetas, no solo las del Mac. Nada
+  viene marcado de entrada: Fran marca las que quiere instalar.
+  - iPhone/iPad: `devicectl device info apps` (aparato conectado); la caducidad sale de los perfiles de Xcode.
+  - TVs: `adb` (JVC .235/.236, Xiaomi .159) y `ares-install -l -d lgsala` (LG). Tareas: `~/.claude/scheduled-tasks`.
+  - Fuera de este Mac (DMG) esas tarjetas dicen «Se revisa desde el Mac de Fran».

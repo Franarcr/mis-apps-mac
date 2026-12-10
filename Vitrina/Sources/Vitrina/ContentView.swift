@@ -2,24 +2,29 @@ import AppKit
 import SwiftUI
 
 enum Filter: String, CaseIterable, Identifiable {
-    case all = "Todas", menuBar = "Barra de menú", window = "Con ventana", updates = "Con novedades", installed = "Instaladas"
+    case all = "Todas", mac = "Mac", mobile = "iPhone y iPad", tv = "TVs", other = "Otras",
+         updates = "Con novedades", missing = "Sin instalar"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .all: "square.grid.2x2"
-        case .menuBar: "menubar.rectangle"
-        case .window: "macwindow"
+        case .mac: "desktopcomputer"
+        case .mobile: "iphone"
+        case .tv: "tv"
+        case .other: "gearshape.2"
         case .updates: "arrow.triangle.2.circlepath"
-        case .installed: "checkmark.circle"
+        case .missing: "arrow.down.circle"
         }
     }
     func matches(_ row: Row) -> Bool {
         switch self {
         case .all: true
-        case .menuBar: row.info.kind == .menuBar
-        case .window: row.info.kind == .window
+        case .mac: row.info.kind.isMac
+        case .mobile: row.info.kind == .iPhone || row.info.kind == .iPad
+        case .tv: row.info.kind == .tv
+        case .other: row.info.kind == .other
         case .updates: row.status == .update
-        case .installed: row.status == .installed || row.status == .update
+        case .missing: row.status.isMissing
         }
     }
 }
@@ -33,7 +38,15 @@ struct ContentView: View {
         store.rows.filter { filter.matches($0) }.filter {
             search.isEmpty || $0.info.name.localizedCaseInsensitiveContains(search)
                 || $0.info.summary.localizedCaseInsensitiveContains(search)
+                || $0.info.place.localizedCaseInsensitiveContains(search)
         }
+        .sorted { ($0.info.name, $0.info.place).0.localizedStandardCompare($1.info.name) == .orderedAscending
+            || ($0.info.name == $1.info.name && $0.info.place.localizedStandardCompare($1.info.place) == .orderedAscending) }
+    }
+
+    private var subtitle: String {
+        let mac = store.rows.filter { $0.info.kind.isMac }
+        return "\(store.rows.count) apps · \(mac.filter { $0.status.isInstalled }.count) de \(mac.count) instaladas en este Mac"
     }
 
     var body: some View {
@@ -44,7 +57,8 @@ struct ContentView: View {
                         Text(f.rawValue)
                         Spacer()
                         let n = store.rows.filter { f.matches($0) }.count
-                        if f == .updates && n > 0 { Text("\(n)").foregroundStyle(.orange).font(.caption) }
+                        if f == .updates { if n > 0 { Text("\(n)").foregroundStyle(.orange).font(.caption) } }
+                        else { Text("\(n)").foregroundStyle(.tertiary).font(.caption) }
                     }
                 } icon: { Image(systemName: f.symbol) }
                 .tag(f)
@@ -54,24 +68,35 @@ struct ContentView: View {
                     .font(.caption).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
-            .navigationSplitViewColumnWidth(170)
+            .navigationSplitViewColumnWidth(180)
         } detail: {
             VStack(spacing: 0) {
-                if store.rows.isEmpty {
-                    ContentUnavailableView("No hay apps dentro de Vitrina", systemImage: "shippingbox",
-                                           description: Text("Esta copia se armó sin apps. Vuelve a crearla con build.sh."))
-                } else if visible.isEmpty {
+                if visible.isEmpty {
                     ContentUnavailableView.search(text: search)
                 } else {
-                    List(visible) { row in AppRow(row: row) }
-                        .listStyle(.inset)
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                            ForEach(visible) { row in AppCard(row: row) }
+                        }
+                        .padding(16)
+                    }
                 }
                 Divider()
                 footer
             }
             .searchable(text: $search, placement: .toolbar, prompt: "Buscar")
             .navigationTitle("Vitrina")
-            .navigationSubtitle("\(store.rows.count) apps")
+            .navigationSubtitle(subtitle)
+            .toolbar {
+                ToolbarItem {
+                    if store.checkingDevices {
+                        ProgressView().controlSize(.small).help("Revisando iPhone, iPad y TVs…")
+                    } else {
+                        Button { store.checkDevices() } label: { Image(systemName: "arrow.clockwise") }
+                            .help("Revisar de nuevo iPhone, iPad y TVs")
+                    }
+                }
+            }
         }
         .sheet(item: Binding(get: { store.results.map(ResultsBox.init) }, set: { if $0 == nil { store.results = nil } })) { box in
             ResultsView(results: box.results) { store.results = nil }
@@ -84,7 +109,7 @@ struct ContentView: View {
                 ProgressView().controlSize(.small)
                 Text("Instalando \(name)…").foregroundStyle(.secondary)
             } else {
-                Text(store.selected.isEmpty ? "Marca las apps que quieras instalar"
+                Text(store.selected.isEmpty ? "Marca las apps del Mac que quieras instalar"
                      : store.selected.count == 1 ? "1 seleccionada" : "\(store.selected.count) seleccionadas")
                     .foregroundStyle(.secondary)
             }
@@ -106,35 +131,84 @@ private struct ResultsBox: Identifiable {
     var id: String { results.map(\.id).joined() }
 }
 
-struct AppRow: View {
+struct AppCard: View {
     @EnvironmentObject private var store: Store
     let row: Row
+    @State private var hover = false
+
+    private var installedMac: Bool { row.info.kind.isMac && Store.installedURL(row.info) != nil }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Toggle("", isOn: Binding(
-                get: { store.selected.contains(row.id) },
-                set: { on in if on { store.selected.insert(row.id) } else { store.selected.remove(row.id) } }))
-                .labelsHidden()
-                .disabled(!row.canInstall || store.installing != nil)
-            Image(nsImage: row.icon).resizable().frame(width: 36, height: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(row.info.name).font(.headline)
-                    Text(row.info.kind == .menuBar ? "barra de menú" : "con ventana")
-                        .font(.caption2).foregroundStyle(.tertiary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                icon
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.info.name).font(.headline).lineLimit(1)
+                    Text(row.info.kind.isMac ? row.info.kind.label : "\(row.info.kind.label) · \(row.info.place)")
+                        .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
                 }
-                Text(row.info.summary).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                if row.canInstall {
+                    Toggle("", isOn: Binding(
+                        get: { store.selected.contains(row.id) },
+                        set: { on in if on { store.selected.insert(row.id) } else { store.selected.remove(row.id) } }))
+                        .labelsHidden().toggleStyle(.checkbox)
+                        .disabled(store.installing != nil)
+                        .help("Marcar para instalar")
+                }
             }
-            Spacer()
-            StatusBadge(status: row.status)
+            Text(row.info.summary)
+                .font(.callout).foregroundStyle(.secondary)
+                .lineLimit(2, reservesSpace: true)
+            HStack(spacing: 6) {
+                StatusBadge(status: row.status)
+                if let expires = row.expires, row.status.isInstalled || row.status == .checking || {
+                    if case .unreachable = row.status { return true } else { return false } }() {
+                    ExpiryBadge(date: expires)
+                }
+            }
         }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { store.open(row) }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .strokeBorder(store.selected.contains(row.id) ? Color.accentColor : Color.primary.opacity(hover ? 0.2 : 0.08),
+                          lineWidth: store.selected.contains(row.id) ? 1.5 : 0.5))
+        .onHover { hover = $0 }
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture(count: 2) {
+            if installedMac { store.open(row) } else if let url = row.folderURL { NSWorkspace.shared.open(url) }
+        }
         .contextMenu {
-            Button("Abrir") { store.open(row) }.disabled(Store.installedURL(row.info) == nil)
-            Button("Mostrar en el Finder") { store.reveal(row) }.disabled(Store.installedURL(row.info) == nil)
+            if row.info.kind.isMac {
+                Button("Abrir") { store.open(row) }.disabled(!installedMac)
+                Button("Mostrar en el Finder") { store.reveal(row) }.disabled(!installedMac)
+                Divider()
+            }
+            Button("Abrir carpeta del proyecto") { if let u = row.folderURL { NSWorkspace.shared.open(u) } }
+                .disabled(row.folderURL == nil)
+            Button("Leer instrucciones") { if let u = row.readmeURL { NSWorkspace.shared.open(u) } }
+                .disabled(row.readmeURL == nil)
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        if let img = row.icon {
+            Image(nsImage: img).resizable().interpolation(.high)
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: row.info.kind.isMac ? 0 : 9))
+        } else {
+            RoundedRectangle(cornerRadius: 9).fill(tint.opacity(0.15))
+                .frame(width: 40, height: 40)
+                .overlay(Image(systemName: row.info.symbol).font(.system(size: 18)).foregroundStyle(tint))
+        }
+    }
+
+    private var tint: Color {
+        switch row.info.kind {
+        case .tv: .indigo
+        case .other: .orange
+        default: .teal
         }
     }
 }
@@ -144,17 +218,35 @@ struct StatusBadge: View {
     var body: some View {
         Text(status.label)
             .font(.caption)
+            .lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(color.opacity(0.15), in: Capsule())
             .foregroundStyle(color)
     }
     private var color: Color {
         switch status {
-        case .installed: .green
+        case .installed, .there: .green
         case .update: .orange
-        case .notInstalled: .secondary
+        case .notInstalled, .missing, .unreachable, .checking: .secondary
         case .needsNewerOS: .red
         }
+    }
+}
+
+/// Cuándo vence la firma gratuita de una app de iPhone o iPad.
+struct ExpiryBadge: View {
+    let date: Date
+    var body: some View {
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now),
+                                                   to: Calendar.current.startOfDay(for: date)).day ?? 0
+        let text = days < 0 ? "Venció hace \(-days) d" : days == 0 ? "Vence hoy" : days == 1 ? "Vence mañana" : "Vence en \(days) días"
+        let color: Color = days <= 1 ? .red : days <= 3 ? .orange : .secondary
+        Text(text)
+            .font(.caption).lineLimit(1)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(color.opacity(0.12), in: Capsule())
+            .foregroundStyle(color)
+            .help("La firma gratuita dura 7 días; después hay que reinstalarla desde el Mac.")
     }
 }
 

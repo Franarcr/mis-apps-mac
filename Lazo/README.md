@@ -1,6 +1,6 @@
 # Lazo
 
-Organizador de ventanas para macOS (14+), inspirado en Lasso. Es una app normal con ventana (aparece en el Dock, sin icono en la barra de menú) y necesita el permiso de **Accesibilidad** para mover las ventanas de otras apps.
+Organizador de ventanas para macOS (14+), inspirado en Lasso. Es una app con ventana (solo aparece en el Dock mientras la ventana está abierta, sin icono en la barra de menú) y necesita el permiso de **Accesibilidad** para mover las ventanas de otras apps.
 
 ## Cómo se usa
 
@@ -19,7 +19,10 @@ En la barra **Escritorio guardado** de la ventana de Lazo:
 - **Guardar escritorio** apunta dónde está cada ventana abierta (app, título y posición dentro de su monitor).
 - **Restaurar** (o **⌥⇧R** desde cualquier app) las vuelve a dejar igual. Las ventanas se emparejan por título y, si cambió, por orden dentro de cada app. Si falta un monitor, van a la pantalla principal con las mismas proporciones.
 - **Abrir las apps que falten**: abre las apps del escritorio guardado que no estén abiertas y coloca sus ventanas en cuanto aparecen.
+- **Restaurar al desbloquear** (activado de serie): al bloquear la pantalla, o cuando se apagan los monitores, Lazo apunta dónde está cada ventana; al desbloquear las devuelve a su sitio (a los 2 y a los 7 segundos, y otra vez si los monitores se reconectan en los 20 segundos siguientes). Arregla que macOS, al despertar, a veces intercambie las ventanas de los dos monitores externos. Esta foto no reemplaza el escritorio guardado.
 - **Restaurar al iniciar sesión**: al encender el Mac, Lazo se abre sola en segundo plano y deja el escritorio como lo guardaste.
+
+Los monitores externos se reconocen por marca y modelo, porque macOS a veces les cambia el identificador al despertar (si hay dos iguales, se usa el identificador).
 
 Solo se guardan las ventanas del escritorio actual que no estén minimizadas (macOS no permite manejar las de otros escritorios).
 
@@ -46,6 +49,8 @@ En la barra lateral están las distribuciones guardadas (mitades, tercios, maxim
 | ⌃⌥⌘→ / ⌃⌥⌘← | Siguiente / anterior pantalla |
 | ⌥⇧R | Restaurar el escritorio guardado |
 | ⌃⌥ + arrastrar | Mover cualquier ventana desde cualquier punto (con ⇧, cambiar su tamaño) |
+
+Lazo se abre sola al iniciar sesión (sin ventana; se puede quitar en el menú *Lazo*). Con la ventana cerrada **no aparece en el Dock**: se vuelve a abrir con ⌃⌥⌘Espacio o desde Aplicaciones. **⌘Q solo cierra la ventana**: sin preguntar nada; para salir de verdad está *Lazo → Salir de Lazo* (sin Lazo no se recolocan las ventanas al desbloquear). El registro (`~/Library/Logs/Lazo/lazo.log`) anota cuándo y por qué se cierra.
 
 Abajo se ajustan la separación entre ventanas y si los atajos colocan la ventana activa o la que está bajo el ratón. Al cerrar la ventana, Lazo sigue funcionando en segundo plano para que los atajos respondan.
 
