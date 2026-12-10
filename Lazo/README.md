@@ -1,6 +1,6 @@
 # Lazo
 
-Organizador de ventanas para macOS (14+), inspirado en Lasso. Es una app normal con ventana (aparece en el Dock, sin icono en la barra de menú) y necesita el permiso de **Accesibilidad** para mover las ventanas de otras apps.
+Organizador de ventanas para macOS (14+), inspirado en Lasso. Es una app con ventana (solo aparece en el Dock mientras la ventana está abierta, sin icono en la barra de menú) y necesita el permiso de **Accesibilidad** para mover las ventanas de otras apps.
 
 ## Cómo se usa
 
@@ -49,6 +49,8 @@ En la barra lateral están las distribuciones guardadas (mitades, tercios, maxim
 | ⌃⌥⌘→ / ⌃⌥⌘← | Siguiente / anterior pantalla |
 | ⌥⇧R | Restaurar el escritorio guardado |
 | ⌃⌥ + arrastrar | Mover cualquier ventana desde cualquier punto (con ⇧, cambiar su tamaño) |
+
+Lazo se abre sola al iniciar sesión (sin ventana; se puede quitar en el menú *Lazo*). Con la ventana cerrada **no aparece en el Dock**: se vuelve a abrir con ⌃⌥⌘Espacio o desde Aplicaciones. **⌘Q solo cierra la ventana**: sin preguntar nada; para salir de verdad está *Lazo → Salir de Lazo* (sin Lazo no se recolocan las ventanas al desbloquear). El registro (`~/Library/Logs/Lazo/lazo.log`) anota cuándo y por qué se cierra.
 
 Abajo se ajustan la separación entre ventanas y si los atajos colocan la ventana activa o la que está bajo el ratón. Al cerrar la ventana, Lazo sigue funcionando en segundo plano para que los atajos respondan.
 

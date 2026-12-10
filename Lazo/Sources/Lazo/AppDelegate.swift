@@ -35,8 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .first { $0.isActive && $0.bundleIdentifier != Bundle.main.bundleIdentifier }?.processIdentifier
 
         watchLockAndDisplays()
+        ensureLoginItem()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.quitReason = "apagado o cierre de sesión" }
+        }
 
-        model.onPlaced = { [weak self] in self?.window.orderOut(nil) }
+        model.onPlaced = { [weak self] in self?.hideWindow() }
         model.onDragSettingChanged = { [weak self] in self?.updateDragMover() }
         model.onShortcutRecordingChanged = { [weak self] in self?.updateShortcutRecording() }
         store.onChange = { [weak self] in self?.registerShortcuts() }
@@ -52,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // y si se pidió, vuelve a dejar el escritorio como estaba (dando tiempo a que abran las apps).
         if launchedAsLoginItem {
             Log.write("Lazo abierta al iniciar sesión")
+            NSApp.setActivationPolicy(.accessory)
             if workspace.restoreAtLogin {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.workspace.restore(wait: 60) }
             }
@@ -143,6 +149,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Al cerrar la ventana la app sigue abierta, para que funcionen los atajos.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    // MARK: Abrir sola y no cerrarse por accidente
+
+    /// Por qué se cierra Lazo (para el registro). Si ya hay motivo, se cierra sin preguntar.
+    private var quitReason: String?
+
+    /// Lazo tiene que estar abierta para recolocar las ventanas al desbloquear: se abre sola al iniciar sesión,
+    /// salvo que Fran lo haya quitado a propósito en el menú Lazo.
+    private func ensureLoginItem() {
+        guard !UserDefaults.standard.bool(forKey: "loginItemChosen"), SMAppService.mainApp.status != .enabled else { return }
+        do {
+            try SMAppService.mainApp.register()
+            Log.write("Abrir al iniciar sesión: activado")
+        } catch {
+            Log.write("Abrir al iniciar sesión: no se pudo activar (\(error.localizedDescription))")
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if quitReason == nil, let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventID == kAEQuitApplication, event.attributeDescriptor(forKeyword: kAEQuitReason) != nil {
+            quitReason = "apagado, reinicio o cierre de sesión"
+        }
+        if quitReason != nil { return .terminateNow }
+        // Cualquier otro intento de cerrar (⌘Q, Dock…): sin preguntar, solo se esconde y Lazo sigue funcionando.
+        hideWindow()
+        Log.write("Pedido de salir: solo se escondió la ventana")
+        return .terminateCancel
+    }
+
+    /// «Salir de Lazo» del menú: la única forma de cerrarla del todo (sin preguntar).
+    @objc private func quitForReal() {
+        quitReason = "Fran eligió Salir de Lazo en el menú"
+        NSApp.terminate(nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Log.write("Lazo se cierra · motivo: \(quitReason ?? "desconocido")")
+    }
+
+    /// ⌘Q: solo esconde la ventana (Lazo sigue en segundo plano).
+    @objc private func closeWindow() {
+        hideWindow()
+    }
+
     // MARK: Ventana
 
     private func buildWindow() {
@@ -176,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if !window.isVisible, window.frame.origin == .zero {
             window.center()
         }
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -184,8 +235,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.recordingShortcutFor = nil
     }
 
+    /// Esconde la ventana y el icono del Dock: Lazo sigue funcionando en segundo plano.
+    private func hideWindow() {
+        window.orderOut(nil)
+        model.releaseImages()
+        NSApp.setActivationPolicy(.accessory)
+    }
+
     func windowWillClose(_ notification: Notification) {
         model.releaseImages()
+        // Sin ventana, sin icono en el Dock (se vuelve a abrir con ⌃⌥⌘Espacio o desde Aplicaciones).
+        DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
     }
 
     // MARK: Atajos
@@ -307,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func restoreWorkspace() { workspace.restore() }
 
     @objc private func toggleLogin(_ sender: NSMenuItem) {
+        UserDefaults.standard.set(true, forKey: "loginItemChosen")
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
         } catch { NSAlert(error: error).runModal() }
@@ -333,7 +394,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Acerca de Lazo", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(), login, .separator(),
             item("Ocultar Lazo", #selector(NSApplication.hide(_:)), "h"),
-            item("Salir de Lazo", #selector(NSApplication.terminate(_:)), "q"),
+            item("Cerrar la ventana", #selector(closeWindow), "q", target: self),
+            item("Salir de Lazo", #selector(quitForReal), target: self),
         ])
         submenu("Escritorio", [
             item("Guardar escritorio", #selector(saveWorkspace), "s", target: self),
